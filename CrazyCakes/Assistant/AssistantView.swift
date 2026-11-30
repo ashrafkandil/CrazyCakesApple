@@ -183,7 +183,7 @@ final class AssistantModel: ObservableObject {
         stopSpeakingAll()
         notice = nil
         open = true
-        guard AssistantClient.isConfigured() else {
+        guard AssistantClient.isConfigured(apiKey: snapshot.geminiAPIKey) else {
             notice = copy.failed
             return
         }

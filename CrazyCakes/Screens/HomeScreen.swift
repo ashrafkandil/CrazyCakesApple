@@ -5,29 +5,28 @@ struct HomeScreen: View {
     let snapshot: ContentSnapshot
     let onNavigate: (Destination) -> Void
 
-    private struct HeroSlide {
-        let src: String
-        let alt: String
-    }
-
     private struct DestinationCard {
         let screen: Destination
-        let image: String
         let keyId: String
     }
 
+    private struct HeroSlide {
+        let name: String
+        let alt: String
+    }
+
     private static let heroSlides = [
-        HeroSlide(src: "/assets/crazy/hero-1.jpg", alt: "Jaw-dropping sculpted cake masterpiece"),
-        HeroSlide(src: "/assets/crazy/hero-2.jpg", alt: "Sophisticated multi-tiered wedding cake with edible flowers"),
-        HeroSlide(src: "/assets/crazy/hero-3.jpg", alt: "Whimsical sculpted cake with playful design"),
-        HeroSlide(src: "/assets/crazy/hero-4.jpg", alt: "Fine edible detailing with sugar flowers and gold leaf"),
+        HeroSlide(name: "hero-1", alt: "Sculpted cake masterpiece"),
+        HeroSlide(name: "hero-2", alt: "Decorated wedding cake"),
+        HeroSlide(name: "hero-3", alt: "Whimsical custom cake"),
+        HeroSlide(name: "hero-4", alt: "Handcrafted sugar flowers"),
     ]
 
     private static let cards = [
-        DestinationCard(screen: .about, image: "/assets/crazy/Marwa.png", keyId: "about"),
-        DestinationCard(screen: .gallery, image: "/assets/crazy/celebration-1.JPEG", keyId: "gallery"),
-        DestinationCard(screen: .reviews, image: "/assets/crazy/Testimony.png", keyId: "reviews"),
-        DestinationCard(screen: .pricing, image: "/assets/crazy/pricing.jpeg", keyId: "pricing"),
+        DestinationCard(screen: .about, keyId: "about"),
+        DestinationCard(screen: .gallery, keyId: "gallery"),
+        DestinationCard(screen: .reviews, keyId: "reviews"),
+        DestinationCard(screen: .pricing, keyId: "pricing"),
     ]
 
     @State private var heroIndex = 0
@@ -41,7 +40,6 @@ struct HomeScreen: View {
                     hero(width: proxy.size.width, height: heroHeight(proxy.size))
                     heroCopy(isWide: isWide)
                     teasers(isWide: isWide)
-                    BrandFooter(snapshot: snapshot)
                 }
             }
         }
@@ -56,21 +54,32 @@ struct HomeScreen: View {
     }
 
     private func hero(width: CGFloat, height: CGFloat) -> some View {
-        TabView(selection: $heroIndex) {
-            ForEach(0..<Self.heroSlides.count, id: \.self) { index in
-                LocalImage(
-                    src: Self.heroSlides[index].src,
-                    contentDescription: Self.heroSlides[index].alt,
-                    contentMode: .fit
-                )
-                .frame(width: width, height: height)
-                .tag(index)
+        let heroImages = Self.heroSlides
+        return Group {
+            if heroImages.isEmpty {
+                Palette.muted
+            } else {
+                TabView(selection: $heroIndex) {
+                    ForEach(heroImages.indices, id: \.self) { index in
+                        BrandAssetImage(
+                            name: heroImages[index].name,
+                            ext: "jpg",
+                            contentDescription: heroImages[index].alt,
+                            contentMode: .fill
+                        )
+                            .frame(width: width, height: height)
+                            .tag(index)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
+        .background(Palette.muted)
+        .overlay(WatermarkPattern(tileSize: 88, opacity: 0.055))
         .frame(width: width, height: height)
         .onReceive(timer) { _ in
-            let next = (heroIndex + 1) % Self.heroSlides.count
+            guard heroImages.count > 1 else { return }
+            let next = (heroIndex + 1) % heroImages.count
             withAnimation { heroIndex = next }
         }
     }
@@ -153,16 +162,23 @@ struct HomeScreen: View {
     }
 
     private func teaserCard(_ card: DestinationCard) -> some View {
-        Button {
+        let imageIndex = ["about": 4, "gallery": 5, "reviews": 6, "pricing": 7][card.keyId] ?? 0
+        let image = snapshot.imageURL(at: imageIndex)
+
+        return Button {
             onNavigate(card.screen)
         } label: {
             VStack(alignment: .leading, spacing: 0) {
-                AspectImage(
-                    src: card.image,
-                    aspect: 16.0 / 9.0,
-                    contentMode: .fill,
-                    contentDescription: snapshot.text("home.card.\(card.keyId).alt")
-                )
+                if let image {
+                    AspectImage(
+                        src: image,
+                        aspect: 16.0 / 9.0,
+                        contentMode: .fill,
+                        contentDescription: snapshot.text("home.card.\(card.keyId).alt")
+                    )
+                } else {
+                    Palette.muted.aspectRatio(16.0 / 9.0, contentMode: .fit)
+                }
 
                 VStack(alignment: .leading, spacing: 10) {
                     ScriptTitle(

@@ -9,6 +9,7 @@ struct AboutScreen: View {
             let isWide = proxy.size.width >= 720
             ScrollView {
                 VStack(spacing: 0) {
+                    VStack(spacing: 0) {
                     SectionHeading(
                         title: snapshot.text("about.title"),
                         eyebrow: snapshot.text("about.eyebrow")
@@ -40,17 +41,19 @@ struct AboutScreen: View {
                 .padding(.vertical, 64)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
+                }
             }
         }
     }
 
     private var portrait: some View {
-        AspectImage(
-            src: "/assets/crazy/Marwa.png",
-            aspect: 1,
-            contentMode: .fill,
-            contentDescription: snapshot.text("about.imageAlt")
+        BrandAssetImage(
+            name: "Marwa",
+            ext: "png",
+            contentDescription: snapshot.text("about.imageAlt"),
+            contentMode: .fill
         )
+            .aspectRatio(1, contentMode: .fit)
         .frame(maxWidth: 420)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(

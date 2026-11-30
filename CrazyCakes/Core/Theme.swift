@@ -41,6 +41,7 @@ final class PaletteManager: ObservableObject {
 
     @Published var theme: Theme? = nil
     @Published var themes: [Theme] = []
+    @Published var loadError: String? = nil
 
     private let repository = ThemeRepository.shared
 
@@ -55,10 +56,15 @@ final class PaletteManager: ObservableObject {
                 await MainActor.run {
                     self.themes = repository.allThemes
                     self.theme = repository.defaultTheme
+                    self.loadError = nil
                 }
             } catch {
                 print("Failed to load themes: \(error)")
-                // Fallback to default Pink theme
+                // Fallback to default Pink theme; surface the error so the
+                // themes screen can offer a retry instead of a misleading list.
+                await MainActor.run {
+                    self.loadError = error.localizedDescription
+                }
             }
         }
     }
@@ -67,7 +73,8 @@ final class PaletteManager: ObservableObject {
         do {
             try await repository.setDefaultTheme(id: theme.id)
             await MainActor.run {
-                self.theme = theme
+                self.themes = repository.allThemes
+                self.theme = repository.defaultTheme
             }
         } catch {
             print("Failed to set theme: \(error)")
@@ -85,25 +92,25 @@ final class PaletteManager: ObservableObject {
         Theme(
             id: 1,
             name: "Pink",
-            primaryColor: "#e8b4b8",
-            primaryForeground: "#ffffff",
-            secondaryColor: "#fce4ec",
-            secondaryForeground: "#4a2c2e",
-            background: "#fdf8f8",
-            surface: "#ffffff",
-            muted: "#f5e6e6",
-            mutedForeground: "#8b6b6b",
-            border: "#e8b4b8",
-            gold: "#d4a574",
-            overlay: "#00000040",
-            blush: "#ffe4e6",
+            primaryColorHex: "#e8b4b8",
+            primaryForegroundHex: "#ffffff",
+            secondaryColorHex: "#fce4ec",
+            secondaryForegroundHex: "#4a2c2e",
+            backgroundHex: "#fdf8f8",
+            surfaceHex: "#ffffff",
+            mutedHex: "#f5e6e6",
+            mutedForegroundHex: "#8b6b6b",
+            borderHex: "#e8b4b8",
+            goldHex: "#d4a574",
+            overlayHex: "#00000040",
+            blushHex: "#ffe4e6",
             isDefault: true,
             sort: 1
         )
     }
 }
 
-// Dynamic palette accessors - these will use the current theme
+/// Dynamic palette accessors - these will use the current theme
 @MainActor
 final class Palette {
     static let shared = PaletteManager.shared
@@ -187,44 +194,44 @@ final class Palette {
 struct Theme: Identifiable, Hashable {
     let id: Int
     let name: String
-    let primaryColor: String
-    let primaryForeground: String
-    let secondaryColor: String
-    let secondaryForeground: String
-    let background: String
-    let surface: String
-    let muted: String
-    let mutedForeground: String
-    let border: String
-    let gold: String
-    let overlay: String
-    let blush: String
+    let primaryColorHex: String
+    let primaryForegroundHex: String
+    let secondaryColorHex: String
+    let secondaryForegroundHex: String
+    let backgroundHex: String
+    let surfaceHex: String
+    let mutedHex: String
+    let mutedForegroundHex: String
+    let borderHex: String
+    let goldHex: String
+    let overlayHex: String
+    let blushHex: String
     let isDefault: Bool
     let sort: Int
 
     // Computed Color properties
-    var primaryColor: Color { Color(hexString: primaryColor) }
-    var primaryForegroundColor: Color { Color(hexString: primaryForeground) }
-    var secondaryColor: Color { Color(hexString: secondaryColor) }
-    var secondaryForegroundColor: Color { Color(hexString: secondaryForeground) }
-    var backgroundColor: Color { Color(hexString: background) }
-    var surfaceColor: Color { Color(hexString: surface) }
-    var mutedColor: Color { Color(hexString: muted) }
-    var mutedForegroundColor: Color { Color(hexString: mutedForeground) }
-    var borderColor: Color { Color(hexString: border) }
-    var goldColor: Color { Color(hexString: gold) }
-    var overlayColor: Color { Color(hexString: overlay) }
-    var blushColor: Color { Color(hexString: blush) }
-    var footerColor: Color { Color(hexString: background).opacity(0.9) }
-    var footerForegroundColor: Color { Color(hexString: foreground) }
+    var primaryColor: Color { Color(hexString: primaryColorHex) }
+    var primaryForegroundColor: Color { Color(hexString: primaryForegroundHex) }
+    var secondaryColor: Color { Color(hexString: secondaryColorHex) }
+    var secondaryForegroundColor: Color { Color(hexString: secondaryForegroundHex) }
+    var backgroundColor: Color { Color(hexString: backgroundHex) }
+    var surfaceColor: Color { Color(hexString: surfaceHex) }
+    var mutedColor: Color { Color(hexString: mutedHex) }
+    var mutedForegroundColor: Color { Color(hexString: mutedForegroundHex) }
+    var borderColor: Color { Color(hexString: borderHex) }
+    var goldColor: Color { Color(hexString: goldHex) }
+    var overlayColor: Color { Color(hexString: overlayHex) }
+    var blushColor: Color { Color(hexString: blushHex) }
+    var footerColor: Color { Color(hex: 0x231716) }
+    var footerForegroundColor: Color { Color(hex: 0xF8EFEF) }
 
     var overlaySoftColor: Color { overlayColor.opacity(0.35) }
     var overlayStrongColor: Color { overlayColor.opacity(0.65) }
-    var foregroundColor: Color { Color(hexString: primaryForeground) }
+    var foregroundColor: Color { Color(hexString: primaryForegroundHex) }
 
     var overlayAlpha: Double {
         // Extract alpha from overlay string like "#00000040" -> 0.25
-        let hex = overlay.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        let hex = overlayHex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         if hex.count >= 8 {
             let alphaHex = String(hex.suffix(2))
             if let alphaValue = UInt64(alphaHex, radix: 16) {

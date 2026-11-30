@@ -4,6 +4,7 @@ import SwiftUI
 /// src/navigation/AppRoot.tsx, including the assistant overlay and watermark.
 struct AppRoot: View {
     @ObservedObject var store: ContentStore
+    @ObservedObject private var paletteManager = PaletteManager.shared
 
     @State private var selection: Destination = .home
     @State private var galleryCategory: String?
@@ -30,6 +31,7 @@ struct AppRoot: View {
             }
         }
         .preferredColorScheme(.light)
+        .tint(Palette.primary)
     }
 
     // MARK: - Navigation
@@ -53,6 +55,10 @@ struct AppRoot: View {
         case .gallery:
             GalleryScreen(
                 snapshot: store.snapshot,
+                galleryContent: store.galleryContent,
+                isLoading: store.isGalleryLoading,
+                loadError: store.galleryErrorMessage,
+                onRetry: { Task { await store.refreshGallery() } },
                 initialCategory: galleryCategory,
                 onNavigate: { navigate($0) }
             )
@@ -63,6 +69,8 @@ struct AppRoot: View {
             PricingScreen(snapshot: store.snapshot, onNavigate: { navigate($0) })
         case .contact:
             ContactScreen(snapshot: store.snapshot)
+        case .themes:
+            AdminThemesScreen(snapshot: store.snapshot)
         }
     }
 
@@ -117,7 +125,7 @@ struct AppRoot: View {
                     VStack(spacing: 10) {
                         ZStack {
                             Circle().fill(Color.white)
-                            LocalImage(src: "/assets/crazy/logo.png", contentMode: .fit)
+                            BrandAssetImage(name: "logo", ext: "png")
                                 .frame(width: 56, height: 56)
                         }
                         .frame(width: 64, height: 64)

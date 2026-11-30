@@ -4,146 +4,97 @@ import Foundation
 struct SubmitReviewResult {
     let isSuccess: Bool
     let errorMessage: String?
+
+    init(isSuccess: Bool, errorMessage: String? = nil) {
+        self.isSuccess = isSuccess
+        self.errorMessage = errorMessage
+    }
 }
 
 /// Email notification result
 struct EmailNotificationResult {
     let isSuccess: Bool
     let errorMessage: String?
+
+    init(isSuccess: Bool, errorMessage: String? = nil) {
+        self.isSuccess = isSuccess
+        self.errorMessage = errorMessage
+    }
 }
 
-/// SMS notification result
-struct SmsNotificationResult {
+/// Telegram notification result
+struct NotificationResult {
     let isSuccess: Bool
     let errorMessage: String?
+
+    init(isSuccess: Bool, errorMessage: String? = nil) {
+        self.isSuccess = isSuccess
+        self.errorMessage = errorMessage
+    }
 }
 
 /// API client for server communication
 final class ApiClient {
     static let shared = ApiClient()
 
-    private let baseURL: String
+    private var telegramToken = ""
+    private var telegramChatId = ""
+    private var telegramContactEnabled = false
+    private var telegramReviewEnabled = false
 
-    private init() {
-        self.baseURL = AppConfig.apiBaseURL
+    func configureTelegram(token: String, chatId: String, contactEnabled: Bool, reviewEnabled: Bool) {
+        telegramToken = token
+        telegramChatId = chatId
+        telegramContactEnabled = contactEnabled
+        telegramReviewEnabled = reviewEnabled
     }
 
     /// Submit a new review
     func submitReview(author: String, quote: String, rating: Int) async -> SubmitReviewResult {
-        guard let url = URL(string: "\(baseURL)/reviews") else {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid API URL")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
-
-        let requestBody = [
-            "author": author,
-            "quote": quote,
-            "rating": rating
-        ]
-
         do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        } catch {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Failed to encode request")
-        }
-
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid response")
+            let parts = author.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isWhitespace)
+            let initials = (parts.count > 1 ? "\(parts.first!.first!)\(parts.last!.first!)" : String(parts.first?.first ?? "?"))
+                .uppercased()
+            let dateFormatter = DateFormatter()
+            dateFormatter.dateFormat = "yyyy-MM-dd"
+            let result = try await TursoClient.shared.execute(
+                "INSERT INTO testimonials (author, initials, review_date, quote, rating, published, sort) VALUES (?, ?, ?, ?, ?, 0, 0)",
+                params: [author.trimmingCharacters(in: .whitespacesAndNewlines), initials, dateFormatter.string(from: Date()), quote.trimmingCharacters(in: .whitespacesAndNewlines), rating]
+            )
+            guard result.rowsAffected > 0 else {
+                return SubmitReviewResult(isSuccess: false, errorMessage: "Could not save your review")
             }
-
-            if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
-                return SubmitReviewResult(isSuccess: true)
-            } else {
-                let errorMessage: String
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let error = json["error"] as? String {
-                    errorMessage = error
-                } else {
-                    errorMessage = "Failed to submit review"
-                }
-                return SubmitReviewResult(isSuccess: false, errorMessage: errorMessage)
+            if telegramReviewEnabled {
+                let message = ["New review awaiting approval", "Author: \(author)", "Rating: \(rating)/5", "Open /admin/reviews to moderate."].joined(separator: "\n")
+                _ = await sendTelegramMessage(enabled: telegramReviewEnabled, text: message)
             }
+            return SubmitReviewResult(isSuccess: true)
         } catch {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Network error: \(error.localizedDescription)")
+            return SubmitReviewResult(isSuccess: false, errorMessage: error.localizedDescription)
         }
     }
 
     /// Approve a pending review
     func approveReview(id: Int) async -> SubmitReviewResult {
-        guard let url = URL(string: "\(baseURL)/reviews/\(id)/approve") else {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid API URL")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
-
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid response")
-            }
-
-            if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
-                return SubmitReviewResult(isSuccess: true)
-            } else {
-                let errorMessage: String
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let error = json["error"] as? String {
-                    errorMessage = error
-                } else {
-                    errorMessage = "Failed to approve review"
-                }
-                return SubmitReviewResult(isSuccess: false, errorMessage: errorMessage)
-            }
+            let result = try await TursoClient.shared.execute("UPDATE testimonials SET published = 1 WHERE id = ?", params: [id])
+            return result.rowsAffected > 0
+                ? SubmitReviewResult(isSuccess: true)
+                : SubmitReviewResult(isSuccess: false, errorMessage: "Review was not found")
         } catch {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Network error: \(error.localizedDescription)")
+            return SubmitReviewResult(isSuccess: false, errorMessage: error.localizedDescription)
         }
     }
 
     /// Delete a review
     func deleteReview(id: Int) async -> SubmitReviewResult {
-        guard let url = URL(string: "\(baseURL)/reviews/\(id)") else {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid API URL")
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "DELETE"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
-
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                return SubmitReviewResult(isSuccess: false, errorMessage: "Invalid response")
-            }
-
-            if httpResponse.statusCode == 200 {
-                return SubmitReviewResult(isSuccess: true)
-            } else {
-                let errorMessage: String
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let error = json["error"] as? String {
-                    errorMessage = error
-                } else {
-                    errorMessage = "Failed to delete review"
-                }
-                return SubmitReviewResult(isSuccess: false, errorMessage: errorMessage)
-            }
+            let result = try await TursoClient.shared.execute("DELETE FROM testimonials WHERE id = ?", params: [id])
+            return result.rowsAffected > 0
+                ? SubmitReviewResult(isSuccess: true)
+                : SubmitReviewResult(isSuccess: false, errorMessage: "Review was not found")
         } catch {
-            return SubmitReviewResult(isSuccess: false, errorMessage: "Network error: \(error.localizedDescription)")
+            return SubmitReviewResult(isSuccess: false, errorMessage: error.localizedDescription)
         }
     }
 
@@ -168,52 +119,32 @@ final class ApiClient {
         return EmailNotificationResult(isSuccess: true)
     }
 
-    /// Send SMS notification for new contact form submission
-    func sendSmsNotification(name: String, eventType: String, eventDate: String) async -> SmsNotificationResult {
-        guard let url = URL(string: "\(baseURL)/contact/sms-notify") else {
-            return SmsNotificationResult(isSuccess: false, errorMessage: "Invalid API URL")
-        }
+    /// Send a contact notification directly to Telegram.
+    func sendTelegramNotification(name: String, eventType: String, eventDate: String) async -> NotificationResult {
+        let text = ["New custom quote inquiry", "Name: \(name)", "Event: \(eventType)", "Date: \(eventDate)",
+                    "Check the contact email for the full inquiry."].joined(separator: "\n")
+        let sent = await sendTelegramMessage(enabled: telegramContactEnabled, text: text)
+        return NotificationResult(isSuccess: sent, errorMessage: sent ? nil : "Failed to send notification")
+    }
 
+    private func sendTelegramMessage(enabled: Bool, text: String) async -> Bool {
+        guard enabled, !telegramToken.isEmpty, !telegramChatId.isEmpty,
+              let url = URL(string: "https://api.telegram.org/bot\(telegramToken)/sendMessage") else { return false }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 30
-
-        let requestBody = [
-            "name": name,
-            "eventType": eventType,
-            "eventDate": eventDate
-        ]
-
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        } catch {
-            return SmsNotificationResult(isSuccess: false, errorMessage: "Failed to encode request")
-        }
-
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
+        request.timeoutInterval = 15
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "chat_id": telegramChatId,
+            "text": String(text.prefix(4096))
+        ])
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                return SmsNotificationResult(isSuccess: false, errorMessage: "Invalid response")
-            }
-
-            if httpResponse.statusCode == 200 || httpResponse.statusCode == 201 {
-                return SmsNotificationResult(isSuccess: true)
-            } else {
-                let errorMessage: String
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let error = json["error"] as? String {
-                    errorMessage = error
-                } else {
-                    errorMessage = "Failed to send SMS notification"
-                }
-                return SmsNotificationResult(isSuccess: false, errorMessage: errorMessage)
-            }
+            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+            return json["ok"] as? Bool == true
         } catch {
-            return SmsNotificationResult(isSuccess: false, errorMessage: "Network error: \(error.localizedDescription)")
+            return false
         }
     }
 }

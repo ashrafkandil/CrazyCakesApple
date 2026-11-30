@@ -1,51 +1,34 @@
 import Foundation
 
-/// Runtime configuration - the native equivalent of the React Native app's
-/// EXPO_PUBLIC_* environment values.
-///
-/// Values are read from AppConfig.plist in the app bundle (see
-/// CrazyCakes/Resources/AppConfig.plist) so they can be changed without touching code,
-/// then from the generated Info.plist, and finally fall back to the defaults below.
+/// App configuration constants
+/// IMPORTANT: Replace the placeholder values below with your actual Turso credentials
 enum AppConfig {
-    /// The published mobile content pack, matching .env.example in the React Native project.
-    static let defaultContentBaseURL = "https://ashrafkandil.github.io/CrazyCakesMobile/mobile-content"
-    static let defaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
+    /// Turso database URL - Get from your Turso dashboard
+    /// Example: libsql://crazy-cakes-ashrafkandil.aws-us-east-1.turso.io
+    static let tursoDatabaseURL = "libsql://crazy-cakes-ashrafkandil.aws-us-east-1.turso.io"
 
-    private static let plist: [String: Any] = {
-        guard let url = BundleResource.url(named: "AppConfig", ext: "plist"),
+    /// Turso auth token - Get from your Turso dashboard
+    /// IMPORTANT: Keep this secure! Consider using Keychain for production builds
+    static let tursoAuthToken = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTUyOTQ0NTUsImlkIjoiMDFhMWZmZTEtYjgwMS03Y2Y0LWE1OGEtM2U2YTdmNjNhZDJmIiwia2lkIjoiRkZSR191U01CYnJGN29Oa0RMempuemxnTllzNkNpUEZ6WkVnZFZtMHo0ZyIsInJpZCI6ImIxMWMzNmI0LTAzZWYtNDQzMi1hMDE3LTI2MTdmNjg5ZjNkOCJ9.z-YH5ARu_4-Y8votICmYMrK3bax4AmQWDbuhA8Vy9EMSQKhvaH_XEOqkTkMcnOpktJYvp1l3EhYqL_Cas8itCA"
+
+    /// Contact information
+    static let supportEmail = "ashrafkandil1313@gmail.com"
+    static let supportPhone = "416.275.5441"
+
+    /// Base URL for the remotely published mobile content pack.
+    static let contentBaseURL: String = {
+        guard let url = Bundle.main.url(forResource: "AppConfig", withExtension: "plist"),
               let data = try? Data(contentsOf: url),
-              let dictionary = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return [:] }
-        return dictionary
+              let propertyList = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil),
+              let values = propertyList as? [String: Any],
+              let value = values["MobileContentURL"] as? String else {
+            return ""
+        }
+        return value
     }()
 
-    private static func value(_ key: String) -> String? {
-        let raw = (plist[key] as? String) ?? (Bundle.main.object(forInfoDictionaryKey: key) as? String)
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
-    }
-
-    /// EXPO_PUBLIC_MOBILE_CONTENT_URL
-    static var contentBaseURL: String {
-        let base = value("MobileContentURL") ?? defaultContentBaseURL
-        return base.hasSuffix("/") ? String(base.dropLast()) : base
-    }
-
-    /// EXPO_PUBLIC_GEMINI_API_KEY
-    static var geminiAPIKey: String {
-        value("GeminiAPIKey") ?? ""
-    }
-
-    /// EXPO_PUBLIC_GEMINI_MODEL (optional override of the model fallback chain).
-    static var geminiModel: String? {
-        value("GeminiModel")
-    }
-
-    /// EXPO_PUBLIC_GEMINI_API_BASE_URL
-    static var geminiBaseURL: String {
-        let base = value("GeminiAPIBaseURL") ?? defaultGeminiBaseURL
-        return base.hasSuffix("/") ? String(base.dropLast()) : base
-    }
+    /// App identification
+    static let appId = "ios"
+    static let appName = "CrazyCakes"
+    static let appVersion = "1.0.0"
 }

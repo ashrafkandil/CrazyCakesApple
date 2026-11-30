@@ -1,17 +1,15 @@
 import Foundation
 import CoreText
 
-/// Finds bundled media/font files regardless of whether Xcode keeps the
+/// Finds bundled font files regardless of whether Xcode keeps their
 /// resource folders or flattens them into the app bundle.
 enum BundleResource {
     private static let subdirectories: [String?] = [
         nil,
         "Images",
-        "Videos",
         "Fonts",
         "Resources",
         "Resources/Images",
-        "Resources/Videos",
         "Resources/Fonts",
     ]
 
@@ -24,12 +22,6 @@ enum BundleResource {
         return nil
     }
 
-    /// Resolves a bundled media file name from MediaRegistry.
-    static func url(forMediaFile file: String) -> URL? {
-        let ext = (file as NSString).pathExtension
-        let name = (file as NSString).deletingPathExtension
-        return url(named: name, ext: ext)
-    }
 }
 
 enum FontLoader {

@@ -35,6 +35,15 @@ enum DatabaseError: LocalizedError {
 /// Application Support on first launch, and swaps in a validated downloaded copy when
 /// a newer mobile content pack is published at AppConfig.contentBaseURL.
 final class AppDatabase {
+    /// Fallback display name for a video: its filename without the extension,
+    /// derived from the last URL path segment (percent-decoded).
+    static func videoDisplayName(for src: String) -> String {
+        let lastSegment = src.split(separator: "/").last.map(String.init) ?? src
+        let decoded = lastSegment.removingPercentEncoding ?? lastSegment
+        let name = decoded.split(separator: ".").dropLast().joined(separator: ".")
+        return name.isEmpty ? src : name
+    }
+
     static let shared = AppDatabase()
 
     static let galleryPageSize = 6
@@ -407,21 +416,20 @@ final class AppDatabase {
         snapshot.videos = query(
             handle,
             sql: """
-                SELECT v.id, v.src, v.title, v.sort, v.category_id, c.slug, c.title AS categoryTitle
-                FROM videos v JOIN categories c ON c.id = v.category_id
+                SELECT v.id, v.src, v.title, v.sort
+                FROM videos v
                 ORDER BY v.sort, v.id
                 """,
             params: []
         ) { statement in
-            guard let src = text(statement, 1), let title = text(statement, 2),
-                  let slug = text(statement, 5), let categoryTitle = text(statement, 6) else { return nil }
+            guard let src = text(statement, 1) else { return nil }
+            // Empty titles fall back to the video filename (without extension).
+            let title = (text(statement, 2) ?? "").isEmpty ? Self.videoDisplayName(for: src) : (text(statement, 2) ?? "")
             return GalleryVideo(
                 id: Int(sqlite3_column_int64(statement, 0)),
                 src: src,
                 title: title,
-                sort: Int(sqlite3_column_int(statement, 3)),
-                categorySlug: slug,
-                categoryTitle: categoryTitle
+                sort: Int(sqlite3_column_int(statement, 3))
             )
         }
 
@@ -447,7 +455,7 @@ final class AppDatabase {
 
         let rows = query(
             handle,
-            sql: "SELECT key, value FROM content",
+            sql: "SELECT key, value FROM content WHERE key NOT IN ('settings.telegram_bot_token', 'settings.twilio_auth_token', 'settings.email_pass')",
             params: []
         ) { statement -> (String, String)? in
             guard let key = text(statement, 0) else { return nil }

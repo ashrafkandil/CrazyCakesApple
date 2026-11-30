@@ -3,6 +3,10 @@ import SwiftUI
 
 struct GalleryScreen: View {
     let snapshot: ContentSnapshot
+    let galleryContent: GalleryContent
+    let isLoading: Bool
+    let loadError: String?
+    let onRetry: () -> Void
     let onNavigate: (Destination) -> Void
 
     @State private var category: String
@@ -23,15 +27,27 @@ struct GalleryScreen: View {
         var id: Int { index }
     }
 
-    init(snapshot: ContentSnapshot, initialCategory: String?, onNavigate: @escaping (Destination) -> Void) {
+    init(
+        snapshot: ContentSnapshot,
+        galleryContent: GalleryContent,
+        isLoading: Bool,
+        loadError: String?,
+        onRetry: @escaping () -> Void,
+        initialCategory: String?,
+        onNavigate: @escaping (Destination) -> Void
+    ) {
         self.snapshot = snapshot
+        self.galleryContent = galleryContent
+        self.isLoading = isLoading
+        self.loadError = loadError
+        self.onRetry = onRetry
         self.onNavigate = onNavigate
         _category = State(initialValue: initialCategory ?? "all")
         _shuffleSeed = State(initialValue: ContentSnapshot.makeShuffleSeed())
     }
 
     private var gallery: GalleryPage {
-        snapshot.gallery(category: category == "all" ? nil : category, page: page, shuffleSeed: shuffleSeed)
+        galleryContent.gallery(category: category == "all" ? nil : category, page: page, shuffleSeed: shuffleSeed)
     }
 
     var body: some View {
@@ -44,6 +60,7 @@ struct GalleryScreen: View {
 
             ScrollView {
                 VStack(spacing: 0) {
+                    VStack(spacing: 0) {
                     SectionHeading(
                         title: snapshot.text("gallery.title"),
                         eyebrow: snapshot.text("gallery.eyebrow")
@@ -58,14 +75,34 @@ struct GalleryScreen: View {
                         .padding(.top, 18)
                         .fixedSize(horizontal: false, vertical: true)
 
+                    if let loadError {
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(loadError)
+                                .font(AppFont.inter(12))
+                                .foregroundStyle(Palette.mutedForeground)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Retry", action: onRetry)
+                                .font(AppFont.interMedium(13))
+                                .foregroundStyle(Palette.primary)
+                        }
+                        .padding(12)
+                        .background(Palette.secondary, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.top, 16)
+                    }
+
                     chips(page: page)
                         .padding(.top, 32)
 
                     if page.images.isEmpty {
-                        Text(snapshot.text("gallery.empty"))
-                            .font(AppFont.inter(15))
-                            .foregroundStyle(Palette.mutedForeground)
-                            .padding(.vertical, 48)
+                        if isLoading {
+                            ProgressView()
+                                .padding(.vertical, 48)
+                        } else if loadError == nil {
+                            Text(snapshot.text("gallery.empty"))
+                                .font(AppFont.inter(15))
+                                .foregroundStyle(Palette.mutedForeground)
+                                .padding(.vertical, 48)
+                        }
                     } else {
                         LazyVGrid(
                             columns: Array(
@@ -105,6 +142,7 @@ struct GalleryScreen: View {
                 .padding(.vertical, 56)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
+                                    }
             }
             .fullScreenCover(item: $videoLightbox) { selection in
                 GalleryVideoLightboxView(snapshot: snapshot, selection: selection)
@@ -155,8 +193,8 @@ struct GalleryScreen: View {
         } label: {
             ZStack {
                 Palette.muted
-                WatermarkPattern(tileSize: 48, opacity: 0.08)
                 LocalImage(src: image.src, contentDescription: image.alt, contentMode: .fit)
+                WatermarkPattern(tileSize: 88, opacity: 0.055)
             }
             .frame(height: (cellSize * 3 / 4).rounded())
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -238,17 +276,13 @@ struct GalleryScreen: View {
     }
 
     private func videoTile(_ video: GalleryVideo, cellSize: CGFloat, page: GalleryPage, index: Int) -> some View {
-        let poster = video.categorySlug == "wedding"
-            ? "/assets/crazy/Wedding/0_IMG_4922.JPEG"
-            : "/assets/crazy/Celebrations/0_IMG_3530.JPEG"
-
         return Button {
             videoLightbox = VideoSelection(videos: page.videos, index: index)
         } label: {
             ZStack(alignment: .bottom) {
                 Palette.muted
-                LocalImage(src: poster, contentDescription: video.title, contentMode: .fill)
-                WatermarkPattern(tileSize: 48, opacity: 0.08)
+                VideoFirstFrame(src: video.src, contentDescription: video.title, contentMode: .fill)
+                WatermarkPattern(tileSize: 88, opacity: 0.055)
                 Palette.overlaySoft
                 Image(systemName: "play.circle")
                     .font(.system(size: 48))
@@ -385,7 +419,7 @@ private struct GalleryVideoLightboxView: View {
 
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Text("\(current?.title ?? "") · \(current?.categoryTitle ?? "")")
+                    Text(current?.title ?? "")
                         .font(AppFont.inter(13))
                         .foregroundStyle(Palette.primaryForeground)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -435,42 +469,30 @@ private struct GalleryVideoLightboxView: View {
     }
 }
 
-/// Plays the published clip when the content host serves it, otherwise the bundled copy.
+/// Plays only the absolute Cloudflare URL supplied by the database.
 private struct CraftVideoPlayer: View {
     let src: String
 
     @State private var player = AVPlayer()
-    @State private var observation: NSKeyValueObservation?
 
     var body: some View {
         VideoPlayer(player: player)
             .onAppear { start() }
             .onDisappear {
-                observation?.invalidate()
-                observation = nil
                 player.pause()
             }
             .onChange(of: src) { _ in start() }
     }
 
     private func start() {
-        let remote = MediaLibrary.shared.remoteURL(for: src)
-        let bundled = MediaLibrary.shared.bundledVideoURL(for: src)
-        guard let url = remote ?? bundled else { return }
+        guard let url = MediaLibrary.shared.remoteURL(for: src) else {
+            player.replaceCurrentItem(with: nil)
+            return
+        }
 
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
         player.play()
-
-        observation?.invalidate()
-        guard remote != nil, let bundled else { return }
-        observation = item.observe(\.status, options: [.new]) { observed, _ in
-            guard observed.status == .failed else { return }
-            DispatchQueue.main.async {
-                player.replaceCurrentItem(with: AVPlayerItem(url: bundled))
-                player.play()
-            }
-        }
     }
 }
 

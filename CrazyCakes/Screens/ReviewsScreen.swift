@@ -73,8 +73,9 @@ struct ReviewsScreen: View {
 
     private func banner(isWide: Bool) -> some View {
         ZStack {
-            LocalImage(
-                src: "/assets/crazy/Testimony.png",
+            BrandAssetImage(
+                name: "Testimony",
+                ext: "png",
                 contentDescription: snapshot.text("reviews.hero.title"),
                 contentMode: .fill
             )
@@ -188,45 +189,56 @@ struct ReviewsScreen: View {
         NavigationStack {
             Form {
                 if !submitSuccess {
-                    Section(header: Text("Share your review").font(AppFont.serif(20)).foregroundStyle(Palette.primary)) {
+                    Section {
+                        Text("Share your review")
+                            .font(AppFont.serif(20))
+                            .foregroundStyle(Palette.primary)
                         Text("Your review will be held for moderation before publication.")
                             .font(AppFont.inter(14))
                             .foregroundStyle(Palette.mutedForeground)
 
                         TextField("Your name", text: $reviewName)
                             .disabled(isSubmitting || submitSuccess)
+                    }
 
-                        Section(header: Text("Rating").font(AppFont.interMedium(14)).foregroundStyle(Palette.primary)) {
-                            HStack(spacing: 8) {
-                                ForEach(1...5, id: \.self) { star in
-                                    Button(action: { reviewRating = star }) {
-                                        Image(systemName: star <= reviewRating ? "star.fill" : "star")
-                                            .font(.title2)
-                                            .foregroundStyle(star <= reviewRating ? Palette.gold : Palette.mutedForeground)
-                                    }
-                                    .buttonStyle(.plain)
+                    Section {
+                        Text("Rating")
+                            .font(AppFont.interMedium(14))
+                            .foregroundStyle(Palette.primary)
+                        HStack(spacing: 8) {
+                            ForEach(1...5, id: \.self) { star in
+                                Button(action: { reviewRating = star }) {
+                                    Image(systemName: star <= reviewRating ? "star.fill" : "star")
+                                        .font(.title2)
+                                        .foregroundStyle(star <= reviewRating ? Palette.gold : Palette.mutedForeground)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
+                    }
 
-                        Section(header: Text("Your review").font(AppFont.interMedium(14)).foregroundStyle(Palette.primary)) {
-                            TextEditor(text: $reviewQuote)
-                                .frame(minHeight: 120)
-                                .disabled(isSubmitting || submitSuccess)
-                        }
+                    Section {
+                        Text("Your review")
+                            .font(AppFont.interMedium(14))
+                            .foregroundStyle(Palette.primary)
+                        TextEditor(text: $reviewQuote)
+                            .frame(minHeight: 120)
+                            .disabled(isSubmitting || submitSuccess)
+                    }
 
-                        if let error = submitError {
+                    if let error = submitError {
+                        Section {
                             Text(error)
                                 .font(AppFont.inter(13))
                                 .foregroundStyle(.red)
                         }
-                    } else {
-                        Section {
-                            Text("Thank you! Your review has been submitted for moderation.")
-                                .font(AppFont.inter(15))
-                                .foregroundStyle(Palette.primary)
-                                .multilineTextAlignment(.center)
-                        }
+                    }
+                } else {
+                    Section {
+                        Text("Thank you! Your review has been submitted for moderation.")
+                            .font(AppFont.inter(15))
+                            .foregroundStyle(Palette.primary)
+                            .multilineTextAlignment(.center)
                     }
                 }
             }
@@ -284,45 +296,8 @@ struct ReviewsScreen: View {
         }
         .presentationDetents([.medium, .large])
     }
-}
-
-private func submitReview(author: String, quote: String, rating: Int) async -> ApiClient.SubmitReviewResult {
-    return await ApiClient.shared.submitReview(author: author, quote: quote, rating: rating)
-}
-
-private var instagramButton: some View {
-    Group {
-        if let url = URL(string: instagramReviewsURL) {
-            Link(destination: url) {
-                Text(snapshot.text("reviews.instagramLinkText"))
-                    .font(AppFont.interMedium(15))
-                    .foregroundStyle(Palette.primaryForeground)
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 26)
-                    .background(Capsule().fill(Palette.primary))
-            }
-            .buttonStyle(.plain)
-        } else {
-            EmptyView()
-        }
+    private func submitReview(author: String, quote: String, rating: Int) async -> SubmitReviewResult {
+        return await ApiClient.shared.submitReview(author: author, quote: quote, rating: rating)
     }
 }
 
-private var addReviewButton: some View {
-    Button(action: {
-        showAddReviewDialog = true
-        reviewName = ""
-        reviewQuote = ""
-        reviewRating = 5
-        submitError = nil
-        submitSuccess = false
-    }) {
-        Text("Add a review")
-            .font(AppFont.interMedium(15))
-            .foregroundStyle(Palette.primary)
-            .padding(.vertical, 14)
-            .padding(.horizontal, 26)
-            .background(Capsule().strokeBorder(Palette.border, lineWidth: 1).background(Capsule().fill(Palette.card)))
-    }
-    .buttonStyle(.plain)
-}

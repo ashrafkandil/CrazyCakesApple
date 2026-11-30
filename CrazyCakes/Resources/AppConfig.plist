@@ -4,8 +4,6 @@
 <dict>
 	<key>MobileContentURL</key>
 	<string>https://ashrafkandil.github.io/CrazyCakesMobile/mobile-content</string>
-	<key>GeminiAPIKey</key>
-	<string></string>
 	<key>GeminiModel</key>
 	<string></string>
 	<key>GeminiAPIBaseURL</key>

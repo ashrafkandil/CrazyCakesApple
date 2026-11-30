@@ -89,7 +89,7 @@ The script (Node 22.5+, same as the mobile repo's content scripts):
 
 1. packs `data/crazy-cakes.db` with `VACUUM INTO` into `CrazyCakes/Resources/crazy-cakes.db`
    (single file, no `-wal` / `-shm` sidecars),
-2. copies `assets/images` and `assets/videos` into `CrazyCakes/Resources/Images` and `Videos`,
+2. verifies gallery-image and video rows use absolute Cloudflare URLs and removes bundled video files,
 3. regenerates `CrazyCakes/Core/MediaRegistry.swift` from `scripts/MediaRegistry.template.swift`,
 4. verifies `integrity_check` and that every `images.src` / `videos.src` row has a bundled file.
 
@@ -110,7 +110,6 @@ like the React Native app.
 | Key | React Native equivalent | Default |
 | --- | --- | --- |
 | `MobileContentURL` | `EXPO_PUBLIC_MOBILE_CONTENT_URL` | `https://ashrafkandil.github.io/CrazyCakesMobile/mobile-content` |
-| `GeminiAPIKey` | `EXPO_PUBLIC_GEMINI_API_KEY` | empty — the assistant explains it is not configured |
 | `GeminiModel` | `EXPO_PUBLIC_GEMINI_MODEL` | empty — uses the model fallback chain |
 | `GeminiAPIBaseURL` | `EXPO_PUBLIC_GEMINI_API_BASE_URL` | `https://generativelanguage.googleapis.com` |
 
@@ -119,8 +118,8 @@ like the React Native app.
 orientations on iPad, with a light interface style. The hero title fit is width-based, so it also
 holds in split view and Stage Manager windows.
 
-> Security note: a key stored in `AppConfig.plist` is embedded in the app bundle and can be
-> extracted, just like `EXPO_PUBLIC_GEMINI_API_KEY`. Use a restricted key and rotate it if it leaks.
+The Gemini key is loaded from the Turso `content` row named `GEMINI_API_KEY` during app startup;
+it is not stored in `AppConfig.plist`.
 
 ## App icon
 

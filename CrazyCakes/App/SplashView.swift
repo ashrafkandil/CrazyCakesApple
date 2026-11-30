@@ -11,12 +11,8 @@ struct SplashView: View {
             VStack(spacing: 0) {
                 ZStack {
                     Circle().fill(Color.white)
-                    LocalImage(
-                        src: "/assets/crazy/logo.png",
-                        contentDescription: "Marwa Crazy Cakes",
-                        contentMode: .fit
-                    )
-                    .frame(width: 120, height: 120)
+                    BrandAssetImage(name: "logo", ext: "png")
+                        .frame(width: 120, height: 120)
                 }
                 .frame(width: 140, height: 140)
                 .clipShape(Circle())

@@ -20,8 +20,9 @@ struct ContactScreen: View {
     @State private var sending = false
     @State private var sendError: String?
 
-    private var supportEmail: String { snapshot.text("contact.email") }
-    private var supportPhone: String { snapshot.text("contact.phoneHref") }
+    private var supportEmail: String { snapshot.content["contact.email"] ?? "fcabakery@gmail.com" }
+    private var supportPhone: String { snapshot.content["contact.phoneHref"] ?? snapshot.content["contact.phone"] ?? "" }
+    private var adminPhone: String { snapshot.content["contact.admin_phone"] ?? snapshot.content["settings.admin_phone"] ?? "+15551234567" }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -42,6 +43,7 @@ struct ContactScreen: View {
             let isWide = proxy.size.width >= 720
             ScrollView {
                 VStack(spacing: 0) {
+                    VStack(spacing: 0) {
                     SectionHeading(
                         title: snapshot.text("contact.title"),
                         eyebrow: snapshot.text("contact.eyebrow")
@@ -76,6 +78,7 @@ struct ContactScreen: View {
                 .padding(.vertical, 56)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
+                }
             }
         }
         .onAppear(perform: applyDraft)
@@ -133,7 +136,7 @@ struct ContactScreen: View {
 
         guard let url = components.url else {
             sending = false
-            sendError = "We could not open your email app. Email \(supportEmail) or call \(snapshot.text("contact.phone")) to send your request."
+            sendError = "We could not open your email app. Email \(supportEmail) or call \(adminPhone) to send your request."
             return
         }
 
@@ -143,21 +146,22 @@ struct ContactScreen: View {
                 if success {
                     draft.clear()
                     submitted = true
-                    // Also send SMS notification to admin if enabled
-                    Task {
-                        let result = await ApiClient.shared.sendSmsNotification(
-                            name: self.trimmedName,
-                            eventType: self.eventType,
-                            eventDate: self.eventDate
-                        )
-                        if result.isSuccess {
-                            print("SMS notification sent successfully")
-                        } else {
-                            print("SMS notification failed: \(result.errorMessage ?? "Unknown error")")
+                    if snapshot.telegramContactNotificationsEnabled {
+                        Task {
+                            let result = await ApiClient.shared.sendTelegramNotification(
+                                name: self.trimmedName,
+                                eventType: self.eventType,
+                                eventDate: self.eventDate
+                            )
+                            if result.isSuccess {
+                                print("Telegram notification sent successfully")
+                            } else {
+                                print("Telegram notification failed: \(result.errorMessage ?? "Unknown error")")
+                            }
                         }
                     }
                 } else {
-                    sendError = "We could not open your email app. Email \(supportEmail) or call \(snapshot.text("contact.phone")) to send your request."
+                    sendError = "We could not open your email app. Email \(supportEmail) or call \(adminPhone) to send your request."
                 }
             }
         }
