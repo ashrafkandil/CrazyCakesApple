@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Bundled-or-remote image - the native twin of LocalImage in src/components/ui.tsx.
+/// Loads an image only from the URL supplied by the Turso images table.
 struct LocalImage: View {
     let src: String
     var contentDescription: String? = nil
@@ -38,6 +38,66 @@ struct LocalImage: View {
     }
 }
 
+/// Shows the video's own first frame as a tile preview. The tile's muted
+/// background stays visible while the frame loads or when the URL is invalid.
+struct VideoFirstFrame: View {
+    let src: String
+    var contentDescription: String? = nil
+    var contentMode: ContentMode = .fill
+
+    @State private var frame: UIImage?
+
+    var body: some View {
+        Group {
+            if let frame {
+                Image(uiImage: frame)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else {
+                Palette.muted
+            }
+        }
+        .clipped()
+        .task(id: src) {
+            frame = await MediaLibrary.shared.firstFrame(for: src)
+        }
+        .accessibilityLabel(contentDescription ?? "")
+        .accessibilityHidden(contentDescription == nil)
+    }
+}
+
+/// Loads a non-gallery brand or page image from the app's bundled image resources.
+struct BrandAssetImage: View {
+    let name: String
+    let ext: String
+    var contentDescription: String? = nil
+    var contentMode: ContentMode = .fit
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else {
+                Palette.muted
+            }
+        }
+        .clipped()
+        .task(id: "\(name).\(ext)") {
+            guard let url = BundleResource.url(named: name, ext: ext) else {
+                image = nil
+                return
+            }
+            image = UIImage(contentsOfFile: url.path)
+        }
+        .accessibilityLabel(contentDescription ?? "")
+        .accessibilityHidden(contentDescription == nil)
+    }
+}
+
 /// A fixed aspect-ratio media box that crops like the React Native Image component.
 struct AspectImage: View {
     let src: String
@@ -55,51 +115,19 @@ struct AspectImage: View {
     }
 }
 
-/// The repeating translucent logo backdrop used behind every screen
-/// (WatermarkPattern in src/components/ui.tsx).
+/// Flat backdrop layer. The repeating-logo texture was removed so every
+/// screen sits on a single solid theme color: this layer is transparent and
+/// the screen's own background shows through (WatermarkPattern in
+/// src/components/ui.tsx). Stored properties are kept so call sites are
+/// unchanged.
 struct WatermarkPattern: View {
     var tileSize: CGFloat = 88
     var opacity: Double = 0.055
 
     var body: some View {
-        Group {
-            if let tile = WatermarkTile.image(tileSize: tileSize) {
-                Image(uiImage: tile)
-                    .resizable(resizingMode: .tile)
-                    .opacity(opacity)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private enum WatermarkTile {
-    private static var cache: [Int: UIImage] = [:]
-    private static let lock = NSLock()
-
-    static func image(tileSize: CGFloat) -> UIImage? {
-        guard tileSize > 0 else { return nil }
-        let key = Int(tileSize.rounded())
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = cache[key] { return cached }
-        guard let logo = MediaLibrary.shared.bundledImage(for: "/assets/crazy/logo.png") else { return nil }
-
-        let size = CGSize(width: tileSize, height: tileSize)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let tile = renderer.image { _ in
-            let scale = min(size.width / logo.size.width, size.height / logo.size.height)
-            let drawSize = CGSize(width: logo.size.width * scale, height: logo.size.height * scale)
-            logo.draw(in: CGRect(
-                x: (size.width - drawSize.width) / 2,
-                y: (size.height - drawSize.height) / 2,
-                width: drawSize.width,
-                height: drawSize.height
-            ))
-        }
-        cache[key] = tile
-        return tile
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -221,7 +249,7 @@ struct BrandFooter: View {
             HStack(spacing: 14) {
                 ZStack {
                     Circle().fill(Color.white)
-                    LocalImage(src: "/assets/crazy/logo.png", contentMode: .fit)
+                    BrandAssetImage(name: "logo", ext: "png")
                         .frame(width: 56, height: 56)
                 }
                 .frame(width: 64, height: 64)

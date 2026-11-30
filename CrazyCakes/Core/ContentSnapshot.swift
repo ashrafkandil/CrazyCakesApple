@@ -24,8 +24,6 @@ struct GalleryVideo: Identifiable, Hashable {
     let src: String
     let title: String
     let sort: Int
-    let categorySlug: String
-    let categoryTitle: String
 }
 
 struct Testimonial: Identifiable, Hashable {
@@ -46,6 +44,38 @@ struct SocialLink: Identifiable, Hashable {
     let active: Bool
 }
 
+struct GalleryContent {
+    var categories: [GalleryCategory] = []
+    var images: [GalleryImage] = []
+    var videos: [GalleryVideo] = []
+
+    static let empty = GalleryContent()
+
+    func gallery(category: String?, page: Int, shuffleSeed: String) -> GalleryPage {
+        let active = (category?.isEmpty == false && category != "all") ? category : nil
+        let filtered = active == nil ? images : images.filter { $0.categorySlug == active }
+        let ordered = active == nil ? ContentSnapshot.shuffle(filtered, seed: shuffleSeed) : filtered
+        let total = ordered.count
+        let pageCount = max(1, Int(ceil(Double(total) / Double(ContentSnapshot.pageSize))))
+        let safePage = min(max(page, 1), pageCount)
+        let offset = (safePage - 1) * ContentSnapshot.pageSize
+        let slice = offset < ordered.count
+            ? Array(ordered[offset..<min(offset + ContentSnapshot.pageSize, ordered.count)])
+            : []
+
+        return GalleryPage(
+            categories: categories,
+            images: slice,
+            videos: videos,
+            activeCategory: active ?? "all",
+            page: safePage,
+            pageSize: ContentSnapshot.pageSize,
+            total: total,
+            pageCount: pageCount
+        )
+    }
+}
+
 /// The in-memory cache of the whole SQLite content pack - the native twin of
 /// ContentCache / readContentCache in src/db/database.ts.
 struct ContentSnapshot {
@@ -58,6 +88,11 @@ struct ContentSnapshot {
     var socialLinks: [SocialLink] = []
     var version: String = "bundled"
     var emailNotificationsEnabled: Bool = true
+    var telegramContactNotificationsEnabled: Bool = false
+    var telegramReviewNotificationsEnabled: Bool = false
+    var telegramBotToken: String = ""
+    var telegramChatId: String = ""
+    var geminiAPIKey: String = ""
 
     static let empty = ContentSnapshot()
 
@@ -67,29 +102,30 @@ struct ContentSnapshot {
         content[key] ?? "Missing content slot \"\(key)\""
     }
 
+    func imageURL(at index: Int) -> String? {
+        images.indices.contains(index) ? images[index].src : nil
+    }
+
+    /// Returns the database URL for the one fixed pricing photo.
+    func pricingImageURL() -> String? {
+        images.first { image in
+            let path = URLComponents(string: image.src)?.path ?? image.src
+            let filename = path.split(separator: "/").last.map(String.init) ?? ""
+            let decodedFilename = filename.removingPercentEncoding ?? filename
+            return decodedFilename.caseInsensitiveCompare("4_IMG_4937.JPEG") == .orderedSame
+        }?.src
+    }
+
     /// Mirrors getGallery in src/db/database.ts, including the seeded shuffle.
     func gallery(category: String?, page: Int, shuffleSeed: String) -> GalleryPage {
-        let active = (category?.isEmpty == false && category != "all") ? category : nil
-        let filtered = active == nil ? images : images.filter { $0.categorySlug == active }
-        let ordered = active == nil ? ContentSnapshot.shuffle(filtered, seed: shuffleSeed) : filtered
-        let filteredVideos = active == nil ? videos : videos.filter { $0.categorySlug == active }
-        let total = ordered.count
-        let pageCount = max(1, Int(ceil(Double(total) / Double(ContentSnapshot.pageSize))))
-        let safePage = min(max(page, 1), pageCount)
-        let offset = (safePage - 1) * ContentSnapshot.pageSize
-        let slice = offset < ordered.count
-            ? Array(ordered[offset..<min(offset + ContentSnapshot.pageSize, ordered.count)])
-            : []
-
-        return GalleryPage(
+        GalleryContent(
             categories: categories,
-            images: slice,
-            videos: filteredVideos,
-            activeCategory: active ?? "all",
-            page: safePage,
-            pageSize: ContentSnapshot.pageSize,
-            total: total,
-            pageCount: pageCount
+            images: images,
+            videos: videos
+        ).gallery(
+            category: category,
+            page: page,
+            shuffleSeed: shuffleSeed
         )
     }
 

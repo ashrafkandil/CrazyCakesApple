@@ -59,25 +59,20 @@ enum AssistantClient {
 
     // MARK: - Configuration
 
-    static func isConfigured() -> Bool {
-        !AppConfig.geminiAPIKey.isEmpty
+    static func isConfigured(apiKey: String) -> Bool {
+        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private static func modelChain() -> [String] {
-        var models: [String] = []
-        if let configured = AppConfig.geminiModel {
-            models.append(configured)
-        }
-        models.append(contentsOf: defaultModels)
-        var seen = Set<String>()
-        return models.filter { !$0.isEmpty && seen.insert($0).inserted }
+        defaultModels
     }
 
     // MARK: - Request
 
     /// Sends the conversation (text or a short voice clip) to Gemini and returns the reply.
     static func ask(_ request: AssistantRequest, snapshot: ContentSnapshot) async throws -> AssistantReply {
-        guard isConfigured() else { throw AssistantError.notConfigured }
+        let apiKey = snapshot.geminiAPIKey
+        guard isConfigured(apiKey: apiKey) else { throw AssistantError.notConfigured }
 
         let turns = request.messages
             .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -117,7 +112,7 @@ enum AssistantClient {
         var lastError: Error?
         for model in modelChain() {
             do {
-                let text = try await generate(model: model, body: body)
+                let text = try await generate(model: model, body: body, apiKey: apiKey)
                 if let reply = normalize(text, withAudio: request.audio != nil, snapshot: snapshot) {
                     return reply
                 }
@@ -167,15 +162,15 @@ enum AssistantClient {
         ]
     }
 
-    private static func generate(model: String, body: [String: Any]) async throws -> String {
-        guard let url = URL(string: "\(AppConfig.geminiBaseURL)/v1beta/models/\(model):generateContent") else {
+    private static func generate(model: String, body: [String: Any], apiKey: String) async throws -> String {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
             throw AssistantError.message("Invalid Gemini endpoint.")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 35
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue(AppConfig.geminiAPIKey, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)

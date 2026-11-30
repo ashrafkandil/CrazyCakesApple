@@ -8,6 +8,7 @@ enum Destination: Int, CaseIterable, Identifiable {
     case reviews
     case pricing
     case contact
+    case themes
 
     var id: Int { rawValue }
 
@@ -19,6 +20,7 @@ enum Destination: Int, CaseIterable, Identifiable {
         case .reviews: return "Reviews"
         case .pricing: return "Pricing"
         case .contact: return "Contact"
+        case .themes: return "Theme"
         }
     }
 
@@ -31,6 +33,7 @@ enum Destination: Int, CaseIterable, Identifiable {
         case .reviews: return "star"
         case .pricing: return "tag"
         case .contact: return "envelope"
+        case .themes: return "paintpalette"
         }
     }
 
@@ -42,6 +45,7 @@ enum Destination: Int, CaseIterable, Identifiable {
         case .reviews: return .reviews
         case .pricing: return .pricing
         case .contact: return .contact
+        case .themes: return .home
         }
     }
 }

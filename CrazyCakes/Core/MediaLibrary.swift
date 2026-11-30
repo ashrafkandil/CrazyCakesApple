@@ -1,15 +1,17 @@
+import AVFoundation
+import CoreMedia
 import Foundation
 import ImageIO
 import UIKit
 
-/// Resolves database media paths to bundled files or to the published content pack,
-/// with a memory cache - the native twin of expo-image plus components/media.ts.
+/// Resolves Turso image URLs to Cloudflare objects, with a memory cache.
 final class MediaLibrary {
     static let shared = MediaLibrary()
 
     private let cache = NSCache<NSString, UIImage>()
+    private let frameCache = NSCache<NSString, UIImage>()
     private let lock = NSLock()
-    private var contentVersion = "bundled"
+    private var contentVersion = ""
     private let session: URLSession
 
     private init() {
@@ -37,57 +39,51 @@ final class MediaLibrary {
         return contentVersion
     }
 
-    /// contentMediaUrl in src/components/media.ts: only cake media is published, and
-    /// the active content version busts the cache after a pack update.
+    /// Returns only absolute Cloudflare URLs stored in Turso media rows.
     func remoteURL(for src: String) -> URL? {
-        let base = AppConfig.contentBaseURL
-        guard !base.isEmpty else { return nil }
-        let path = MediaRegistry.normalizedPath(src)
-        guard path.hasPrefix("/assets/crazy/") || path.hasPrefix("/assets/videos/") else { return nil }
-        guard var components = URLComponents(string: base) else { return nil }
-        components.path = components.path + "/media" + path
-        components.queryItems = [URLQueryItem(name: "v", value: version())]
-        return components.url
+        if let direct = URLComponents(string: src.replacingOccurrences(of: " ", with: "%20")),
+           direct.scheme?.lowercased() == "https",
+           direct.host?.lowercased().hasSuffix(".r2.dev") == true {
+            return direct.url
+        }
+
+        return nil
     }
 
-    /// Synchronous bundled lookup, used for logos and placeholders.
-    func bundledImage(for src: String) -> UIImage? {
-        guard let file = MediaRegistry.imageFile(for: src),
-              let url = BundleResource.url(forMediaFile: file) else { return nil }
-        return UIImage(contentsOfFile: url.path)
+    func firstFrame(for src: String) async -> UIImage? {
+        let key = cacheKey(for: src) + "#frame"
+        if let cached = frameCache.object(forKey: key as NSString) { return cached }
+        guard let remote = remoteURL(for: src) else { return nil }
+        let asset = AVURLAsset(url: remote)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        do {
+            let (cgImage, _) = try await generator.image(at: .zero)
+            let image = UIImage(cgImage: cgImage)
+            frameCache.setObject(image, forKey: key as NSString)
+            return image
+        } catch {
+            return nil
+        }
     }
 
-    func bundledVideoURL(for src: String) -> URL? {
-        guard let file = MediaRegistry.videoFile(for: src) else { return nil }
-        return BundleResource.url(forMediaFile: file)
-    }
-
-    func cachedImage(for src: String) -> UIImage? {
-        cache.object(forKey: cacheKey(for: src) as NSString)
-    }
-
-    /// Remote first, bundled fallback - the same order as LocalImage in components/ui.tsx.
+    /// Fetches the database URL; a missing or failed URL yields the UI placeholder.
     func image(for src: String) async -> UIImage? {
         let key = cacheKey(for: src)
         if let cached = cache.object(forKey: key as NSString) { return cached }
 
-        if let remote = remoteURL(for: src) {
-            var request = URLRequest(url: remote, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 30)
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            if let (data, response) = try? await session.data(for: request),
-               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-               let image = MediaLibrary.decode(data: data) {
-                cache.setObject(image, forKey: key as NSString)
-                return image
-            }
-        }
-
-        guard let file = MediaRegistry.imageFile(for: src),
-              let url = BundleResource.url(forMediaFile: file),
-              let data = try? Data(contentsOf: url),
+        guard let remote = remoteURL(for: src) else { return nil }
+        var request = URLRequest(url: remote, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 30)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let image = MediaLibrary.decode(data: data) else { return nil }
         cache.setObject(image, forKey: key as NSString)
         return image
+    }
+
+    func cachedImage(for src: String) -> UIImage? {
+        cache.object(forKey: cacheKey(for: src) as NSString)
     }
 
     private func cacheKey(for src: String) -> String {

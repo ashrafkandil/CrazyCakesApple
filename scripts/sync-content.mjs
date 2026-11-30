@@ -4,10 +4,8 @@
  *
  *   1. packs data/crazy-cakes.db from CrazyCakesMobile into
  *      CrazyCakes/Resources/crazy-cakes.db (a single, WAL-free file),
- *   2. copies assets/images and assets/videos into the app's resource folders,
- *   3. regenerates CrazyCakes/Core/MediaRegistry.swift from
- *      scripts/MediaRegistry.template.swift so every database media path maps to the
- *      bundled file.
+ *   2. verifies gallery-image and video rows contain absolute Cloudflare R2 URLs,
+ *   3. removes bundled video files and regenerates the URL-only registry.
  *
  * Usage (Node 22.5+ for node:sqlite):
  *   node scripts/sync-content.mjs
@@ -17,10 +15,7 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
-  copyFileSync,
   existsSync,
-  mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -38,12 +33,8 @@ const mobileRoot = path.resolve(
 );
 
 const databaseSource = path.join(mobileRoot, "data", "crazy-cakes.db");
-const imagesSource = path.join(mobileRoot, "assets", "images");
-const videosSource = path.join(mobileRoot, "assets", "videos");
-
 const resources = path.join(projectRoot, "CrazyCakes", "Resources");
 const databaseTarget = path.join(resources, "crazy-cakes.db");
-const imagesTarget = path.join(resources, "Images");
 const videosTarget = path.join(resources, "Videos");
 const registryTarget = path.join(projectRoot, "CrazyCakes", "Core", "MediaRegistry.swift");
 const registryTemplate = path.join(projectRoot, "scripts", "MediaRegistry.template.swift");
@@ -51,43 +42,6 @@ const registryTemplate = path.join(projectRoot, "scripts", "MediaRegistry.templa
 if (!existsSync(databaseSource)) {
   throw new Error("Mobile database not found at " + databaseSource + ". Pass --mobile <path-to-CrazyCakesMobile>.");
 }
-if (!existsSync(imagesSource)) {
-  throw new Error("Mobile media not found at " + imagesSource + ".");
-}
-
-function normalize(key) {
-  let value = String(key).split("?")[0].replaceAll("\\", "/");
-  try {
-    value = decodeURIComponent(value);
-  } catch {
-    // keep the raw path when it is not percent-encoded
-  }
-  const dot = value.lastIndexOf(".");
-  const slash = value.lastIndexOf("/");
-  return dot > slash ? value.slice(0, dot) + value.slice(dot).toLowerCase() : value;
-}
-
-function filesUnder(directory, base = directory, acc = []) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const fullPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) filesUnder(fullPath, base, acc);
-    else acc.push(path.relative(base, fullPath).split(path.sep).join("/"));
-  }
-  return acc;
-}
-
-function freshDirectory(directory) {
-  rmSync(directory, { recursive: true, force: true });
-  mkdirSync(directory, { recursive: true });
-}
-
-function swiftMap(entries) {
-  return Object.keys(entries)
-    .sort()
-    .map((key) => "        " + JSON.stringify(key) + ": " + JSON.stringify(entries[key]) + ",")
-    .join("\n");
-}
-
 // 1. Pack the database into a single file (no -wal / -shm sidecars).
 rmSync(databaseTarget + ".next", { force: true });
 const packer = new DatabaseSync(databaseSource, { readOnly: true });
@@ -103,30 +57,11 @@ renameSync(databaseTarget + ".next", databaseTarget);
 const databaseBytes = readFileSync(databaseTarget);
 const databaseSha = createHash("sha256").update(databaseBytes).digest("hex");
 
-// 2. Copy media, flattened: bundled file names are unique.
-freshDirectory(imagesTarget);
-const images = {};
-for (const relativePath of filesUnder(imagesSource)) {
-  const fileName = path.basename(relativePath);
-  copyFileSync(path.join(imagesSource, relativePath), path.join(imagesTarget, fileName));
-  images[normalize("/assets/crazy/" + relativePath)] = fileName;
-}
-
-freshDirectory(videosTarget);
-const videos = {};
-if (existsSync(videosSource)) {
-  for (const entry of readdirSync(videosSource, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    copyFileSync(path.join(videosSource, entry.name), path.join(videosTarget, entry.name));
-    videos[normalize("/assets/videos/" + entry.name)] = entry.name;
-  }
-}
-
-// 3. Verify the database references only media that is now bundled.
+// 2. Verify that every database media row points directly to Cloudflare R2.
 const database = new DatabaseSync(databaseTarget, { readOnly: true });
-const rows = [
-  ...database.prepare("SELECT src FROM images").all(),
-  ...database.prepare("SELECT src FROM videos").all(),
+const mediaRows = [
+  ...database.prepare("SELECT 'images' AS table_name, src FROM images").all(),
+  ...database.prepare("SELECT 'videos' AS table_name, src FROM videos").all(),
 ];
 const integrity = database.prepare("PRAGMA integrity_check").get();
 const stats = {
@@ -143,22 +78,32 @@ database.close();
 if (integrity?.integrity_check !== "ok") {
   throw new Error("Packed database failed integrity_check: " + (integrity?.integrity_check ?? "no result"));
 }
-const missing = rows.map((row) => normalize(row.src)).filter((key) => !(key in images) && !(key in videos));
-if (missing.length > 0) {
-  throw new Error("Database references media missing from the mobile project: " + missing.join(", "));
+const invalidMedia = mediaRows.filter((row) => {
+  try {
+    const url = new URL(row.src);
+    return url.protocol !== "https:" || !url.hostname.toLowerCase().endsWith(".r2.dev");
+  } catch {
+    return true;
+  }
+});
+if (invalidMedia.length > 0) {
+  throw new Error(
+    "Every image and video row must contain an absolute HTTPS Cloudflare R2 URL: " +
+      invalidMedia.map((row) => `${row.table_name}: ${row.src}`).join(", "),
+  );
 }
 
-// 4. Regenerate the media registry.
+// 3. Ensure no video files are regenerated or left in the app bundle.
+rmSync(videosTarget, { recursive: true, force: true });
+
+// 4. Regenerate the URL-only media registry.
 const template = readFileSync(registryTemplate, "utf8");
-const registry = template
-  .replace("// __IMAGES__", swiftMap(images).replace(/^/, ""))
-  .replace("// __VIDEOS__", swiftMap(videos));
-writeFileSync(registryTarget, registry, "utf8");
+writeFileSync(registryTarget, template, "utf8");
 
 const lines = [
   "Native content synced from " + mobileRoot,
   "  database  " + (statSync(databaseTarget).size / 1024).toFixed(1) + " KB  sha256=" + databaseSha,
-  "  media     " + Object.keys(images).length + " images, " + Object.keys(videos).length + " videos",
+  "  media     " + mediaRows.length + " database URLs, no bundled media",
   "  rows      categories=" + stats.categories + " images=" + stats.images + " videos=" + stats.videos +
     " testimonials=" + stats.testimonials + " content=" + stats.content +
     " eventTypes=" + stats.eventTypes + " socialLinks=" + stats.socialLinks,

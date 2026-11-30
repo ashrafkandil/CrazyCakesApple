@@ -11,6 +11,7 @@ struct PricingScreen: View {
             let isWide = proxy.size.width >= 720
             ScrollView {
                 VStack(spacing: 0) {
+                    VStack(spacing: 0) {
                     SectionHeading(
                         title: snapshot.text("pricing.title"),
                         eyebrow: snapshot.text("pricing.eyebrow")
@@ -26,17 +27,24 @@ struct PricingScreen: View {
                 .padding(.vertical, 56)
                 .padding(.horizontal, 20)
                 .frame(maxWidth: .infinity)
+                }
             }
         }
     }
 
     private var picture: some View {
-        AspectImage(
-            src: "/assets/crazy/pricing.jpeg",
-            aspect: 4.0 / 5.0,
-            contentMode: .fill,
-            contentDescription: snapshot.text("pricing.imageAlt")
-        )
+        Group {
+            if let src = snapshot.pricingImageURL() {
+                AspectImage(
+                    src: src,
+                    aspect: 4.0 / 5.0,
+                    contentMode: .fill,
+                    contentDescription: snapshot.text("pricing.imageAlt")
+                )
+            } else {
+                Palette.muted.aspectRatio(4.0 / 5.0, contentMode: .fit)
+            }
+        }
         .frame(maxWidth: 420)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .background(Palette.muted)
